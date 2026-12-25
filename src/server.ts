@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { MetricsRegistry } from './metrics.js';
 import { SlidingWindowRateLimiter } from './rate-limiter.js';
 
 export interface PilotAppOptions {
@@ -9,6 +10,7 @@ export interface PilotAppOptions {
 export interface PilotApp {
   server: Server;
   rateLimiter: SlidingWindowRateLimiter;
+  metrics: MetricsRegistry;
 }
 
 const SAMPLE_ORDERS = [
@@ -30,14 +32,22 @@ export function createPilotApp(options: PilotAppOptions = {}): PilotApp {
     options.rateLimitMax ?? 60,
     options.rateLimitWindowMs ?? 60_000,
   );
+  const metrics = new MetricsRegistry('minerva-pilot-sandbox');
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const method = req.method ?? 'GET';
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const pathname = url.pathname;
 
+    metrics.recordRequest(method, pathname);
+
     if (method === 'GET' && pathname === '/health') {
       sendJson(res, 200, { status: 'ok', service: 'minerva-pilot-sandbox' });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/metrics') {
+      sendJson(res, 200, metrics.snapshot(rateLimiter.getStats()));
       return;
     }
 
@@ -59,7 +69,7 @@ export function createPilotApp(options: PilotAppOptions = {}): PilotApp {
     sendJson(res, 404, { error: 'NOT_FOUND', path: pathname });
   });
 
-  return { server, rateLimiter };
+  return { server, rateLimiter, metrics };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
