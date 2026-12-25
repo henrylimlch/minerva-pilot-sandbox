@@ -13,15 +13,28 @@ export interface PilotApp {
   metrics: MetricsRegistry;
 }
 
-const SAMPLE_ORDERS = [
+export interface OrderRecord {
+  id: string;
+  status: 'PAID' | 'PENDING';
+  amountUsd: number;
+}
+
+const SAMPLE_ORDERS: OrderRecord[] = [
   { id: 'ord_101', status: 'PAID', amountUsd: 49.0 },
   { id: 'ord_102', status: 'PENDING', amountUsd: 125.5 },
 ];
+
+const ORDER_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+
+export function isValidOrderId(id: string): boolean {
+  return ORDER_ID_PATTERN.test(id);
+}
 
 function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
   const payload = JSON.stringify(body);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
     'Content-Length': Buffer.byteLength(payload),
   });
   res.end(payload);
@@ -63,6 +76,24 @@ export function createPilotApp(options: PilotAppOptions = {}): PilotApp {
 
     if (method === 'GET' && pathname === '/api/orders') {
       sendJson(res, 200, { orders: SAMPLE_ORDERS });
+      return;
+    }
+
+    if (method === 'GET' && pathname.startsWith('/api/orders/')) {
+      const rawId = decodeURIComponent(pathname.slice('/api/orders/'.length));
+      if (!isValidOrderId(rawId)) {
+        sendJson(res, 400, {
+          error: 'INVALID_ORDER_ID',
+          message: 'Order ID must match ^[a-zA-Z0-9_-]{1,64}$',
+        });
+        return;
+      }
+      const order = SAMPLE_ORDERS.find((o) => o.id === rawId);
+      if (!order) {
+        sendJson(res, 404, { error: 'ORDER_NOT_FOUND', message: 'Order not found' });
+        return;
+      }
+      sendJson(res, 200, { order });
       return;
     }
 
